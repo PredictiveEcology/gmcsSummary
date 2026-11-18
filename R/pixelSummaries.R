@@ -7,8 +7,7 @@
 ## mortality is the change in mortality (g/m2/yr) relative to the climate normal.
 ## The mortality modifier is the LandR mortality applied (including the climate effect) as a % of the LandR
 ## mortality without the climate effect, as a ratio of sums over cohorts and years (100 = no change).
-## The out-of-range share is the biomass-weighted share of cohorts whose climate is outside the range of
-## that species' PSP training data (0-1; mean over years).
+
 
 #' Biomass-weighted mean
 #'
@@ -44,7 +43,7 @@
 #' @param species character vector of species codes.
 #' @inheritParams .ageClassDefs
 #' @return a named list of character vectors: `overall`, `speciesGrowth`, `speciesMortality`,
-#'   `ageGrowth`, `ageMortality`, and the overall + species + age-class layers of `outOfRange`,
+#'   `ageGrowth`, `ageMortality`, and the overall + species + age-class layers of
 #'   `mortBase` (LandR mortality without the climate effect) and `mortApplied` (with it).
 #' @keywords internal
 .pixelLayerNames <- function(species, ageClassBreaks) {
@@ -55,7 +54,6 @@
        speciesMortality = paste0("mortality_", species),
        ageGrowth = paste0("growth_", ac$names),
        ageMortality = paste0("mortality_", ac$names),
-       outOfRange = allLevels("oor"),
        mortBase = allLevels("mortBase"),
        mortApplied = allLevels("mortApplied"))
 }
@@ -70,11 +68,10 @@
 #' If `mortLandR` (the mortality Biomass_core applied, which already includes `mortPred`) is present,
 #' sums of the applied mortality and of the mortality without the climate effect are returned too. The
 #' latter is `max(0, mortLandR - mortPred)`, which is exact unless Biomass_core floored mortality at 0
-#' or capped it at `B + aNPPAct` (both rare). If `oor` (logical: climate outside the species' training
-#' range) is present, its biomass-weighted share is returned.
+#' or capped it at `B + aNPPAct` (both rare).
 #'
 #' @param dt cohort-level predictions with `pixelGroup`, `speciesCode`, `age`, `B`, `growthPred`, `mortPred`,
-#'   and optionally `mortLandR` and `oor`.
+#'   and optionally `mortLandR`.
 #' @inheritParams .ageClassDefs
 #' @return a `data.table` with `pixelGroup` and one column per layer (see `.pixelLayerNames()`);
 #'   columns are missing for species or age classes that are absent.
@@ -83,15 +80,13 @@
   ac <- .ageClassDefs(ageClassBreaks)
   dt <- data.table::as.data.table(dt)
   if (!"mortLandR" %in% names(dt)) dt[, mortLandR := NA_real_]
-  if (!"oor" %in% names(dt)) dt[, oor := NA]
-  dt <- dt[, .(pixelGroup, speciesCode, age, B, growthPred, mortPred, mortLandR, oor)]
+  dt <- dt[, .(pixelGroup, speciesCode, age, B, growthPred, mortPred, mortLandR)]
   if (!nrow(dt)) return(data.table::data.table(pixelGroup = integer()))
   dt[, ageClass := cut(age, breaks = ac$breaks, labels = ac$names, right = FALSE)]
   dt[, mortBase := pmax(0, mortLandR - mortPred)]
   summ <- function(groupBy) dt[, .(growth = .wmean(growthPred, B), mortality = sum(mortPred),
-                                   oor = .wmean(as.numeric(oor), B),
                                    mortBase = sum(mortBase), mortApplied = sum(mortLandR)), by = groupBy]
-  vv <- c("growth", "mortality", "oor", "mortBase", "mortApplied")
+  vv <- c("growth", "mortality", "mortBase", "mortApplied")
 
   overall <- summ("pixelGroup")
   sp <- data.table::dcast(summ(c("pixelGroup", "speciesCode")), pixelGroup ~ speciesCode,
@@ -149,7 +144,7 @@
 #'
 #' @inheritParams .updatePixelAccum
 #' @return a list of `SpatRaster`s: `overall` (growth, mortality), `speciesGrowth`, `speciesMortality`,
-#'   `ageGrowth`, `ageMortality`, `outOfRange` (each the mean over the years with a value; `NA` where there
+#'   `ageGrowth`, `ageMortality` (each the mean over the years with a value; `NA` where there
 #'   was none), `mortModifier` (100 * sum of applied / sum of no-climate LandR mortality, over cohorts and
 #'   years; layers `mortMod`, `mortMod_<species>`, `mortMod_<ageClass>`) and `yearsN` (the number of years
 #'   with a value, for every accumulated layer).
@@ -174,7 +169,7 @@
     }))
   }
   nm <- .pixelLayerNames(acc$species, acc$ageClassBreaks)
-  meanGroups <- c("overall", "speciesGrowth", "speciesMortality", "ageGrowth", "ageMortality", "outOfRange")
+  meanGroups <- c("overall", "speciesGrowth", "speciesMortality", "ageGrowth", "ageMortality")
   out <- lapply(nm[meanGroups], mkRaster, asMean = TRUE)
   out$mortModifier <- terra::rast(unname(Map(function(base, applied) {
     b <- acc$sum[, base]
@@ -196,10 +191,9 @@
 #' @param titles one title per layer, which should include the units (they are not repeated in a legend title,
 #'   as a legend title collides with long plot titles).
 #' @param rev reverse the palette (so that red means *more* of the measure).
-#' @param range optional fixed colour range; if given, a sequential palette is used and `center` is ignored.
 #' @keywords internal
-.drawMaps <- function(r, center, titles, rev = FALSE, range = NULL) {
-  if (is.null(range)) {
+.drawMaps <- function(r, center, titles, rev = FALSE) {
+  {
     # 1st-99th percentile, so a few extreme pixels (e.g. ratios with a near-zero denominator) don't wash out
     # the scale; values beyond it get the end colours (fill_range)
     q <- stats::quantile(terra::values(r, mat = FALSE), c(0.01, 0.99), na.rm = TRUE, names = FALSE)
@@ -207,8 +201,6 @@
     if (!is.finite(m) || m == 0) m <- 1
     range <- center + c(-m, m)
     pal <- grDevices::hcl.colors(100, "RdBu", rev = rev)
-  } else {
-    pal <- grDevices::hcl.colors(100, "YlOrRd", rev = TRUE)
   }
   for (i in seq_len(terra::nlyr(r)))
     terra::plot(r[[i]], range = range, fill_range = TRUE, col = pal, main = titles[i], cex.main = 0.9)
@@ -232,7 +224,7 @@
   hasData <- function(r) as.numeric(terra::global(r, "notNA")[[1]]) > 0
   levelLabels <- c("All cohorts", acc$species, paste("Age", ac$labels))
 
-  panels <- function(file, r, labels, center, rev, ncols = 3, range = NULL) {
+  panels <- function(file, r, labels, center, rev, ncols = 3) {
     keep <- hasData(r)
     if (!any(keep)) return(NULL)
     r <- r[[which(keep)]]
@@ -241,13 +233,12 @@
     grDevices::png(file, width = 4.5 * nc, height = 5 * nr, units = "in", res = 120)
     on.exit(grDevices::dev.off())
     graphics::par(mfrow = c(nr, nc))
-    .drawMaps(r, center, labels[keep], rev, range)
+    .drawMaps(r, center, labels[keep], rev)
     file
   }
   gT <- function(what) paste0(what, "\nGrowth (", growthUnits, ")")
   mT <- function(what) paste0(what, "\nMortality change (", mortUnits, ")")
   modT <- function(what) paste0(what, "\nMortality (% of LandR mortality without climate effect)")
-  oorT <- function(what) paste0(what, "\nShare of biomass with climate outside PSP range")
 
   files <- character()
   if (any(hasData(maps$overall))) {
@@ -270,9 +261,7 @@
     panels(file.path(outDir, "map_ageClass_mortality.png"), maps$ageMortality,
            mT(paste("Age", ac$labels, "(class total)")), 0, TRUE),
     panels(file.path(outDir, "map_mortality_modifier.png"), maps$mortModifier,
-           modT(levelLabels), 100, TRUE),
-    panels(file.path(outDir, "map_outOfRange.png"), maps$outOfRange,
-           oorT(levelLabels), NA, FALSE, range = c(0, 1)))
+           modT(levelLabels), 100, TRUE))
   invisible(files)
 }
 
@@ -296,24 +285,88 @@
                           list(one(psp, ".all"))))
 }
 
-#' Flag cohorts whose climate is outside their species' training range
+#' Weighted quantiles
 #'
-#' @param dt cohort-level predictions with `speciesCode` and the climate columns in `bounds`.
-#' @param bounds output of `.climateBounds()`.
-#' @return a logical matrix (cohorts x variables), `TRUE` where the value is outside the bounds; `NA` values
-#'   count as inside. Species without their own bounds use the `".all"` bounds.
+#' Interpolates on the cumulative weights; `NA` values and zero weights are dropped (unweighted if all are zero).
+#'
+#' @param x numeric values.
+#' @param w non-negative weights.
+#' @param probs probabilities.
+#' @return numeric vector, one value per `probs`.
 #' @keywords internal
-.outOfRange <- function(dt, bounds) {
+.wquantile <- function(x, w, probs) {
+  ok <- !is.na(x) & !is.na(w) & w >= 0
+  x <- x[ok]; w <- w[ok]
+  if (!length(x)) return(rep(NA_real_, length(probs)))
+  if (sum(w) <= 0) w <- rep(1, length(x)) else { x <- x[w > 0]; w <- w[w > 0] }
+  if (length(x) == 1L) return(rep(x, length(probs)))
+  o <- order(x); x <- x[o]; w <- w[o]
+  cw <- (cumsum(w) - w / 2) / sum(w)
+  stats::approx(cw, x, xout = probs, rule = 2, ties = "ordered")$y
+}
+
+#' Position of cohort climate within each species' training range
+#'
+#' Rescales each climate variable so that the species' lower bound is 0% and its upper bound 100%
+#' (values outside the training range fall below 0 or above 100). Species without their own bounds
+#' use the `".all"` bounds.
+#'
+#' @param dt cohort-level predictions with `speciesCode`, `B` and the climate columns in `bounds`.
+#' @param bounds output of `.climateBounds()`.
+#' @param probs quantiles to report.
+#' @return a `data.table` with `speciesCode` (including `"All species"`), `var`, and one column per quantile
+#'   (`q05`, `q25`, ...), biomass-weighted.
+#' @keywords internal
+.climateRangeQuantiles <- function(dt, bounds, probs = c(0.05, 0.25, 0.5, 0.75, 0.95)) {
   sp <- as.character(dt$speciesCode)
-  known <- unique(bounds$speciesCode)
-  sp[!sp %in% known] <- ".all"
-  vars <- unique(bounds$var)
-  out <- vapply(vars, function(v) {
+  sp[!sp %in% unique(bounds$speciesCode)] <- ".all"
+  long <- data.table::rbindlist(lapply(unique(bounds$var), function(v) {
     b <- bounds[var == v]
     i <- match(sp, b$speciesCode)
-    x <- as.numeric(dt[[v]])
-    !is.na(x) & (x < b$lo[i] | x > b$hi[i])
-  }, logical(nrow(dt)))
-  if (is.null(dim(out))) out <- matrix(out, ncol = length(vars), dimnames = list(NULL, vars))
-  out
+    data.table::data.table(speciesCode = as.character(dt$speciesCode), var = v, B = as.numeric(dt$B),
+                           pct = 100 * (as.numeric(dt[[v]]) - b$lo[i]) / (b$hi[i] - b$lo[i]))
+  }))
+  qn <- sprintf("q%02d", round(100 * probs))
+  summ <- function(d, by) d[, stats::setNames(as.list(.wquantile(pct, B, probs)), qn), by = by]
+  out <- rbind(summ(long, c("speciesCode", "var")),
+               summ(long, "var")[, speciesCode := "All species"], use.names = TRUE)
+  out[, var := factor(var, levels = unique(bounds$var))]
+  out[]
+}
+
+#' Plot cohort climate relative to the PSP training range
+#'
+#' One panel per climate variable; y is the position within each species' training range (0-100% is
+#' inside it). Writes two figures: one line per species (annual medians, smoothed), and all species pooled
+#' (annual medians, with 25-75% and 5-95% ribbons, smoothed).
+#'
+#' @param rq `data.table` of `.climateRangeQuantiles()` output, with a `year` column.
+#' @param outDir directory for the figures.
+#' @param probsLabel label of the quantiles that define the training range, for the y-axis title.
+#' @return the file paths, invisibly.
+#' @keywords internal
+.plotClimateRange <- function(rq, outDir, probsLabel = "1st-99th") {
+  yLab <- paste0("Position within PSP training range (%; 0-100 = ", probsLabel, " percentile)")
+  band <- ggplot2::annotate("rect", xmin = -Inf, xmax = Inf, ymin = 0, ymax = 100, alpha = 0.12, fill = "grey30")
+  nYrs <- length(unique(rq$year))
+  smooth <- function(...) if (nYrs >= 5) ggplot2::geom_smooth(..., method = "loess", formula = y ~ x, se = FALSE)
+  base <- list(band, ggplot2::geom_hline(yintercept = c(0, 100), linetype = "dashed", colour = "grey40"),
+               ggplot2::facet_wrap(~var, scales = "free_y"), ggplot2::theme_minimal(),
+               ggplot2::labs(x = "Year", y = yLab))
+
+  f1 <- file.path(outDir, "climateRange_bySpecies.png")
+  p1 <- ggplot2::ggplot(rq[speciesCode != "All species"], ggplot2::aes(year, q50, colour = speciesCode)) +
+    base + ggplot2::geom_point(size = 0.6, alpha = 0.4) + smooth(linewidth = 0.8) +
+    ggplot2::labs(title = "Biomass-weighted median climate of modelled cohorts, by species", colour = NULL)
+  ggplot2::ggsave(f1, p1, width = 13, height = 9, dpi = 150)
+
+  f2 <- file.path(outDir, "climateRange_allSpecies.png")
+  p2 <- ggplot2::ggplot(rq[speciesCode == "All species"], ggplot2::aes(year)) + base +
+    ggplot2::geom_ribbon(ggplot2::aes(ymin = q05, ymax = q95), alpha = 0.15, fill = "steelblue") +
+    ggplot2::geom_ribbon(ggplot2::aes(ymin = q25, ymax = q75), alpha = 0.3, fill = "steelblue") +
+    ggplot2::geom_point(ggplot2::aes(y = q50), size = 0.6) + smooth(ggplot2::aes(y = q50), colour = "black") +
+    ggplot2::labs(title = paste("Climate of modelled cohorts relative to their species' training range",
+                                "(biomass-weighted; ribbons 25-75% and 5-95%)"))
+  ggplot2::ggsave(f2, p2, width = 13, height = 9, dpi = 150)
+  invisible(c(f1, f2))
 }

@@ -100,20 +100,31 @@ test_that("climate bounds are per species, with an all-species fallback", {
   b <- .climateBounds(psp, c("MAT", "notThere"), probs = c(0, 1))
   expect_equal(b[speciesCode == "Pice_gla", c(lo, hi)], c(0, 100))
   expect_equal(b[speciesCode == ".all", c(lo, hi)], c(0, 150))
-  dt <- data.table::data.table(speciesCode = factor(c("Pice_gla", "Popu_tre", "Abie_las", "Pice_gla")),
-                               MAT = c(120, 120, 120, NA))
-  expect_equal(.outOfRange(dt, b)[, "MAT"], c(TRUE, FALSE, FALSE, FALSE))
 })
 
-test_that("out-of-range share is biomass-weighted and averaged over years", {
-  pgm <- terra::rast(nrows = 1, ncols = 1, vals = 1)
-  cc <- mkCohorts()[pixelGroup == 1]
-  cc[, oor := c(TRUE, FALSE, FALSE)]
-  acc <- .initPixelAccum(pgm, c("Pice_gla", "Popu_tre"), c(50, 120))
-  acc <- .updatePixelAccum(acc, pgm, .pixelGroupStats(cc, c(50, 120)), 2020)
-  cc[, oor := TRUE]
-  acc <- .updatePixelAccum(acc, pgm, .pixelGroupStats(cc, c(50, 120)), 2021)
-  m <- .finalizePixelMaps(acc, pgm)$outOfRange
-  expect_equal(terra::values(m[["oor"]], mat = FALSE), (100 / 600 + 1) / 2)
-  expect_equal(terra::values(m[["oor_Pice_gla"]], mat = FALSE), (100 / 400 + 1) / 2)
+test_that("weighted quantiles honour weights and drop NA", {
+  expect_equal(.wquantile(c(1, 2, 3), c(1, 1, 1), 0.5), 2)
+  expect_equal(.wquantile(c(1, 2, 3, NA), c(0, 0, 10, 5), c(0.05, 0.5, 0.95)), c(3, 3, 3))
+  expect_true(.wquantile(c(0, 10), c(9, 1), 0.5) < 5)
+  expect_true(all(is.na(.wquantile(NA_real_, 1, c(0.1, 0.9)))))
+})
+
+test_that("climate is rescaled to the species training range, with a pooled row", {
+  bounds <- data.table::data.table(speciesCode = c("Pice_gla", ".all"), var = "MAT", lo = c(0, -10), hi = c(10, 10))
+  dt <- data.table::data.table(speciesCode = factor(c("Pice_gla", "Pice_gla", "Abie_las")),
+                               B = c(1, 1, 1), MAT = c(5, 15, 0))
+  rq <- .climateRangeQuantiles(dt, bounds, probs = c(0, 0.5, 1))
+  expect_equal(sort(unique(rq$speciesCode)), c("Abie_las", "All species", "Pice_gla"))
+  expect_equal(rq[speciesCode == "Abie_las", q50], 50)         # uses the .all bounds: (0 - -10) / 20
+  expect_equal(rq[speciesCode == "Pice_gla", c(q00, q100)], c(50, 150))
+  expect_equal(rq[speciesCode == "All species", q100], 150)
+})
+
+test_that("climate-range figures are written", {
+  rq <- data.table::rbindlist(lapply(2020:2026, function(y) data.table::data.table(
+    speciesCode = c("Pice_gla", "All species"), var = factor("MAT"), q05 = -10, q25 = 20, q50 = 50 + y - 2020,
+    q75 = 80, q95 = 120, year = y)))
+  td <- tempfile(); dir.create(td)
+  f <- .plotClimateRange(rq, td)
+  expect_true(all(file.exists(f)))
 })
