@@ -202,8 +202,10 @@
     range <- center + c(-m, m)
     pal <- grDevices::hcl.colors(100, "RdBu", rev = rev)
   }
+  # NA (no data) is drawn grey, so it is distinguishable from the white of "no climate effect"
   for (i in seq_len(terra::nlyr(r)))
-    terra::plot(r[[i]], range = range, fill_range = TRUE, col = pal, main = titles[i], cex.main = 0.9)
+    terra::plot(r[[i]], range = range, fill_range = TRUE, col = pal, colNA = "grey80",
+                main = titles[i], cex.main = 0.9)
 }
 
 #' Save the per-pixel maps as figures
@@ -250,8 +252,7 @@
   files <- character()
   if (any(hasData(maps$overall))) {
     f <- file.path(outDir, "map_overall.png")
-    grDevices::png(f, width = 15, height = 5, units = "in", res = 120)
-    graphics::par(mfrow = c(1, 3))
+    openPng(f, 1, 3)
     .drawMaps(maps$overall[["growth"]], 100, gT("Mean, all cohorts"))
     .drawMaps(maps$overall[["mortality"]], 0, mT("Mean stand-level total"), rev = TRUE)
     .drawMaps(maps$mortModifier[["mortMod"]], 100, modT("All cohorts"), rev = TRUE)
