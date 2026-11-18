@@ -1,5 +1,8 @@
 # gmcsSummary 0.0.2
 
+- age-class maps (growth, mortality change, mortality modifier) are combined in one figure, `map_ageClass.png`
+  (one row per measure), replacing `map_ageClass_growth.png` and `map_ageClass_mortality.png`; map panels are sized
+  to the study area's shape and use 4 columns
 - mortality-modifier maps (`gmcsMapMortModifier`): the mortality Biomass_core applied, as a % of the LandR mortality
   without the climate effect (ratio of sums over cohorts and years); overall, by species and by age class. Also
   `mortModifier` in the year and species summaries

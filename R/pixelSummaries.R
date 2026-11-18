@@ -224,15 +224,22 @@
   hasData <- function(r) as.numeric(terra::global(r, "notNA")[[1]]) > 0
   levelLabels <- c("All cohorts", acc$species, paste("Age", ac$labels))
 
-  panels <- function(file, r, labels, center, rev, ncols = 3) {
+  # panel size follows the study area's shape, so tall, narrow areas don't leave most of each panel blank
+  asp <- terra::nrow(maps$overall) / terra::ncol(maps$overall)
+  pw <- 3.6
+  ph <- min(9, max(3.5, pw * asp * 0.8 + 1))
+  openPng <- function(file, nr, nc) {
+    grDevices::png(file, width = pw * nc, height = ph * nr, units = "in", res = 150)
+    graphics::par(mfrow = c(nr, nc), mar = c(2, 2, 3.2, 4.5), cex.axis = 0.8)
+  }
+  panels <- function(file, r, labels, center, rev, ncols = 4) {
     keep <- hasData(r)
     if (!any(keep)) return(NULL)
     r <- r[[which(keep)]]
     nc <- min(ncols, terra::nlyr(r))
     nr <- ceiling(terra::nlyr(r) / nc)
-    grDevices::png(file, width = 4.5 * nc, height = 5 * nr, units = "in", res = 120)
+    openPng(file, nr, nc)
     on.exit(grDevices::dev.off())
-    graphics::par(mfrow = c(nr, nc))
     .drawMaps(r, center, labels[keep], rev)
     file
   }
@@ -251,17 +258,35 @@
     grDevices::dev.off()
     files <- c(files, f)
   }
+  nAge <- length(ac$labels)
+  modSpp <- seq_len(1 + length(acc$species))  # overall + species; age-class layers go to map_ageClass.png
   files <- c(files,
     panels(file.path(outDir, "map_species_growth.png"), maps$speciesGrowth,
            gT(acc$species), 100, FALSE),
     panels(file.path(outDir, "map_species_mortality.png"), maps$speciesMortality,
            mT(paste(acc$species, "(species total)")), 0, TRUE),
-    panels(file.path(outDir, "map_ageClass_growth.png"), maps$ageGrowth,
-           gT(paste("Age", ac$labels)), 100, FALSE),
-    panels(file.path(outDir, "map_ageClass_mortality.png"), maps$ageMortality,
-           mT(paste("Age", ac$labels, "(class total)")), 0, TRUE),
-    panels(file.path(outDir, "map_mortality_modifier.png"), maps$mortModifier,
-           modT(levelLabels), 100, TRUE))
+    panels(file.path(outDir, "map_mortality_modifier.png"), maps$mortModifier[[modSpp]],
+           modT(levelLabels[modSpp]), 100, TRUE))
+
+  # all age-class maps in one figure: one row per measure, one column per age class. Each row has its own
+  # colour scale, because the measures have different units
+  ageRows <- list(list(r = maps$ageGrowth, t = gT(paste("Age", ac$labels)), center = 100, rev = FALSE),
+                  list(r = maps$ageMortality, t = mT(paste("Age", ac$labels, "(class total)")), center = 0, rev = TRUE),
+                  list(r = maps$mortModifier[[length(modSpp) + seq_len(nAge)]], t = modT(paste("Age", ac$labels)),
+                       center = 100, rev = TRUE))
+  ageRows <- Filter(function(x) any(hasData(x$r)), ageRows)
+  if (length(ageRows)) {
+    f <- file.path(outDir, "map_ageClass.png")
+    openPng(f, length(ageRows), nAge)
+    for (x in ageRows) {
+      # draw every column, so the rows stay aligned even if an age class has no data
+      for (i in seq_len(nAge)) {
+        if (hasData(x$r[[i]])) .drawMaps(x$r[[i]], x$center, x$t[i], x$rev) else graphics::plot.new()
+      }
+    }
+    grDevices::dev.off()
+    files <- c(files, f)
+  }
   invisible(files)
 }
 
