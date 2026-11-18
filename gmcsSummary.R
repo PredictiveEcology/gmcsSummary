@@ -7,7 +7,7 @@ defineModule(sim, list(
     person(c("Ian", "MS"), "Eddy", email = "ian.eddy@nrcan-rncan.gc.ca", role = "ctb")
   ),
   childModules = character(0),
-  version = list(gmcsSummary = "0.3.0.9000"),
+  version = list(gmcsSummary = "0.3.0.9001"),
   timeframe = as.POSIXlt(c(NA, NA)),
   timeunit = "year",
   citation = list("citation.bib"),
@@ -25,7 +25,11 @@ defineModule(sim, list(
                     desc = "Years to include in the summary plots. NA uses all available years."),
     defineParameter("ageClassBreaks", "numeric", c(50, 120), 1, NA,
                     desc = paste("Ages (years) that separate the age classes used in the per-pixel age-class maps.",
-                                 "Classes include their lower bound, so the default gives <50, 50-120 and 120+."))
+                                 "Classes include their lower bound, so the default gives <50, 50-120 and 120+.")),
+    defineParameter("climateRangeProbs", "numeric", c(0.01, 0.99), 0, 1,
+                    desc = paste("Lower and upper quantiles of each species' PSP training data (`PSPmodelData`) that",
+                                 "define its climate range. Cohorts with any climate variable outside it are flagged",
+                                 "as out of range. Species absent from the PSP data use the range over all species."))
   ),
   inputObjects = bindrows(
     #expectsInput("objectName", "objectClass", "input object description", sourceURL, ...),
@@ -38,7 +42,13 @@ defineModule(sim, list(
                               "because the models are fitted to annual rates. Run Biomass_core with a 1-year time step.")),
     expectsInput(objectName = "pixelGroupMap", objectClass = "SpatRaster",
                  desc = paste("Raster of pixelGroups from Biomass_core, used to place the cohort-level",
-                              "predictions on the landscape."))
+                              "predictions on the landscape.")),
+    expectsInput(objectName = "cohortData", objectClass = "data.table",
+                 desc = paste("Cohort data from Biomass_core. Its `mortality` column (which already includes",
+                              "`mortPred`) is used for the mortality-modifier maps.")),
+    expectsInput(objectName = "PSPmodelData", objectClass = "data.table",
+                 desc = paste("PSP data used to fit the GMCS models (gmcsDataPrep); defines each species' climate",
+                              "range for the out-of-range flag. If absent, no flag is computed."))
   ),
   outputObjects = bindrows(
     createsOutput(objectName = "gmcsSummaryByYear", objectClass = "data.table",
@@ -62,6 +72,18 @@ defineModule(sim, list(
                   desc = "Per-pixel mean annual growth (% of normal), one layer per age class (see `ageClassBreaks`)."),
     createsOutput(objectName = "gmcsMapAgeMortality", objectClass = "SpatRaster",
                   desc = "Per-pixel mean annual mortality change (g/m2/yr vs normal), one layer per age class."),
+    createsOutput(objectName = "gmcsMapMortModifier", objectClass = "SpatRaster",
+                  desc = paste("Per-pixel mortality applied (incl. the climate effect) as a % of LandR mortality without",
+                               "it: 100 * sum over cohorts and years of applied / no-climate mortality. Layers `mortMod`,",
+                               "`mortMod_<species>`, `mortMod_<ageClass>`.")),
+    createsOutput(objectName = "gmcsMapOutOfRange", objectClass = "SpatRaster",
+                  desc = paste("Per-pixel mean over years of the biomass-weighted share of cohorts with climate outside",
+                               "their species' PSP training range (0-1). Layers `oor`, `oor_<species>`, `oor_<ageClass>`.")),
+    createsOutput(objectName = "gmcsClimateBounds", objectClass = "data.table",
+                  desc = "Per-species climate bounds used for the out-of-range flag."),
+    createsOutput(objectName = "gmcsOutOfRangeByYearSpecies", objectClass = "data.table",
+                  desc = paste("Biomass-weighted share of modelled cohorts outside the training range, by year, species",
+                               "and climate variable (`any` = at least one variable).")),
     createsOutput(objectName = "gmcsMapYearsN", objectClass = "SpatRaster",
                   desc = "Number of years contributing to each layer of the per-pixel means, same layer names.")
   )
@@ -99,6 +121,31 @@ doEvent.gmcsSummary <- function(sim, eventTime, eventType) {
       # keeping them would dilute every summary below
       gmcs_dt <- gmcs_dt[!is.na(pred_currentGrowth)]
 
+      # Mortality actually applied by Biomass_core (includes mortPred), for the mortality-modifier maps
+      if (!is.null(sim$cohortData) && "mortality" %in% names(sim$cohortData)) {
+        cdMort <- data.table::as.data.table(sim$cohortData)[, .(pixelGroup, speciesCode, age, mortLandR = mortality)]
+        gmcs_dt <- cdMort[gmcs_dt, on = c("pixelGroup", "speciesCode", "age"), mult = "first"]
+      }
+
+      # Climate outside each species' PSP training range
+      if (is.null(sim$gmcsClimateBounds) && !is.null(sim$PSPmodelData)) {
+        climVars <- intersect(names(gmcs_dt), names(sim$PSPmodelData))
+        climVars <- setdiff(climVars, c("pixelGroup", "speciesCode", "age", "B", "year", "standBiomass"))
+        climVars <- climVars[vapply(climVars, function(v) is.numeric(gmcs_dt[[v]]), logical(1))]
+        sim$gmcsClimateBounds <- .climateBounds(sim$PSPmodelData, climVars, P(sim)$climateRangeProbs)
+      }
+      if (!is.null(sim$gmcsClimateBounds)) {
+        oorMat <- .outOfRange(gmcs_dt, sim$gmcsClimateBounds)
+        gmcs_dt[, oor := rowSums(oorMat) > 0]
+        oorDT <- data.table::as.data.table(oorMat)[, `:=`(any = gmcs_dt$oor, speciesCode = gmcs_dt$speciesCode,
+                                                          B = gmcs_dt$B)]
+        oorSumm <- data.table::melt(oorDT, id.vars = c("speciesCode", "B"), variable.name = "var",
+                                    value.name = "out")[, .(shareB = .wmean(as.numeric(out), B)),
+                                                        by = .(speciesCode, var)]
+        oorSumm[, year := time(sim)]
+        sim$gmcsOutOfRangeByYearSpecies <- data.table::rbindlist(list(sim$gmcsOutOfRangeByYearSpecies, oorSumm))
+      }
+
       # Summary by year (all species together)
       # growth: % of the growth predicted under the climate normal (biomass-weighted mean; median unweighted)
       # mortality: change in mortality relative to the normal, g/m2/yr, per cohort
@@ -108,7 +155,10 @@ doEvent.gmcsSummary <- function(sim, eventTime, eventType) {
         mean_mortPred = mean(mortPred, na.rm = TRUE),
         median_mortPred = stats::median(mortPred, na.rm = TRUE),
         mean_growthPred = .wmean(growthPred, B),
-        median_growthPred = stats::median(growthPred, na.rm = TRUE)),
+        median_growthPred = stats::median(growthPred, na.rm = TRUE),
+        mortModifier = if (is.null(gmcs_dt$mortLandR)) NA_real_ else
+          100 * sum(mortLandR, na.rm = TRUE) / sum(pmax(0, mortLandR - mortPred), na.rm = TRUE),
+        shareB_outOfRange = if (is.null(gmcs_dt$oor)) NA_real_ else .wmean(as.numeric(oor), B)),
         by = year]
       
       if (is.null(sim$gmcsSummaryByYear)) {
@@ -124,7 +174,10 @@ doEvent.gmcsSummary <- function(sim, eventTime, eventType) {
         mean_mortPred = mean(mortPred, na.rm = TRUE),
         median_mortPred = stats::median(mortPred, na.rm = TRUE),
         mean_growthPred = .wmean(growthPred, B),
-        median_growthPred = stats::median(growthPred, na.rm = TRUE)),
+        median_growthPred = stats::median(growthPred, na.rm = TRUE),
+        mortModifier = if (is.null(gmcs_dt$mortLandR)) NA_real_ else
+          100 * sum(mortLandR, na.rm = TRUE) / sum(pmax(0, mortLandR - mortPred), na.rm = TRUE),
+        shareB_outOfRange = if (is.null(gmcs_dt$oor)) NA_real_ else .wmean(as.numeric(oor), B)),
         by = .(speciesCode, year)]
       
       if (is.null(sim$gmcsSummaryByYearSpecies)) {
@@ -283,12 +336,17 @@ doEvent.gmcsSummary <- function(sim, eventTime, eventType) {
       sim$gmcsMapSpeciesMortality <- maps$speciesMortality
       sim$gmcsMapAgeGrowth <- maps$ageGrowth
       sim$gmcsMapAgeMortality <- maps$ageMortality
+      sim$gmcsMapMortModifier <- maps$mortModifier
+      sim$gmcsMapOutOfRange <- maps$outOfRange
       sim$gmcsMapYearsN <- maps$yearsN
-      for (nm in c("Overall", "SpeciesGrowth", "SpeciesMortality", "AgeGrowth", "AgeMortality", "YearsN")) {
+      for (nm in c("Overall", "SpeciesGrowth", "SpeciesMortality", "AgeGrowth", "AgeMortality",
+                   "MortModifier", "OutOfRange", "YearsN")) {
         terra::writeRaster(sim[[paste0("gmcsMap", nm)]], file.path(outputPath(sim), paste0("gmcsMap", nm, ".tif")),
                            overwrite = TRUE)
       }
       .plotPixelMaps(maps, sim$gmcsPixelAccum, outDir)
+      if (!is.null(sim$gmcsOutOfRangeByYearSpecies))
+        data.table::fwrite(sim$gmcsOutOfRangeByYearSpecies, file.path(outputPath(sim), "gmcsOutOfRangeByYearSpecies.csv"))
     },
     
     warning(paste("Undefined event type:",

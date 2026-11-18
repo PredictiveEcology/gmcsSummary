@@ -66,3 +66,54 @@ test_that("pixels that gain a pixelGroup after the first year are reported", {
   acc <- .initPixelAccum(pgm1, c("Pice_gla", "Popu_tre"), 50)
   expect_warning(.updatePixelAccum(acc, pgm2, .pixelGroupStats(mkCohorts(), 50), 2021), "did not in the first")
 })
+
+test_that("mortality modifier is a ratio of sums of applied to no-climate LandR mortality", {
+  pgm <- terra::rast(nrows = 1, ncols = 2, vals = c(1, 2))
+  cc <- mkCohorts()
+  # applied LandR mortality includes mortPred
+  cc[, mortLandR := c(110, 130, 220, 55)]
+  acc <- .initPixelAccum(pgm, c("Pice_gla", "Popu_tre"), c(50, 120))
+  acc <- .updatePixelAccum(acc, pgm, .pixelGroupStats(cc, c(50, 120)), 2020)
+  maps <- .finalizePixelMaps(acc, pgm)
+  v <- terra::values(maps$mortModifier[["mortMod"]], mat = FALSE)
+  expect_equal(v[1], 100 * (110 + 130 + 220) / (100 + 100 + 200))
+  expect_equal(v[2], 100 * 55 / 50)
+  expect_equal(terra::values(maps$mortModifier[["mortMod_Popu_tre"]], mat = FALSE)[1], 110)
+  expect_true(is.na(terra::values(maps$mortModifier[["mortMod_Popu_tre"]], mat = FALSE)[2]))
+})
+
+test_that("no-climate mortality is floored at zero and the modifier is NA without LandR mortality", {
+  cc <- mkCohorts()[1]
+  cc[, mortLandR := 0]
+  st <- .pixelGroupStats(cc, 50)
+  expect_equal(st$mortBase, 0)
+  pgm <- terra::rast(nrows = 1, ncols = 1, vals = 1)
+  acc <- .updatePixelAccum(.initPixelAccum(pgm, "Pice_gla", 50), pgm, st, 2020)
+  expect_true(is.na(terra::values(.finalizePixelMaps(acc, pgm)$mortModifier[["mortMod"]], mat = FALSE)))
+  # without mortLandR the stats still work
+  expect_true(all(is.na(.pixelGroupStats(mkCohorts(), 50)$mortApplied)))
+})
+
+test_that("climate bounds are per species, with an all-species fallback", {
+  psp <- data.table::data.table(Species = rep(c("Pice_gla", "Popu_tre"), each = 101),
+                                MAT = c(0:100, 50:150))
+  b <- .climateBounds(psp, c("MAT", "notThere"), probs = c(0, 1))
+  expect_equal(b[speciesCode == "Pice_gla", c(lo, hi)], c(0, 100))
+  expect_equal(b[speciesCode == ".all", c(lo, hi)], c(0, 150))
+  dt <- data.table::data.table(speciesCode = factor(c("Pice_gla", "Popu_tre", "Abie_las", "Pice_gla")),
+                               MAT = c(120, 120, 120, NA))
+  expect_equal(.outOfRange(dt, b)[, "MAT"], c(TRUE, FALSE, FALSE, FALSE))
+})
+
+test_that("out-of-range share is biomass-weighted and averaged over years", {
+  pgm <- terra::rast(nrows = 1, ncols = 1, vals = 1)
+  cc <- mkCohorts()[pixelGroup == 1]
+  cc[, oor := c(TRUE, FALSE, FALSE)]
+  acc <- .initPixelAccum(pgm, c("Pice_gla", "Popu_tre"), c(50, 120))
+  acc <- .updatePixelAccum(acc, pgm, .pixelGroupStats(cc, c(50, 120)), 2020)
+  cc[, oor := TRUE]
+  acc <- .updatePixelAccum(acc, pgm, .pixelGroupStats(cc, c(50, 120)), 2021)
+  m <- .finalizePixelMaps(acc, pgm)$outOfRange
+  expect_equal(terra::values(m[["oor"]], mat = FALSE), (100 / 600 + 1) / 2)
+  expect_equal(terra::values(m[["oor_Pice_gla"]], mat = FALSE), (100 / 400 + 1) / 2)
+})
