@@ -136,7 +136,15 @@ test_that("study area labels are explicit and never blank", {
   lab <- .runLabel("ECR207", c(2022, 2020, 2060))
   expect_match(lab, "ECR207")
   expect_match(lab, "2020-2060")
-  expect_match(lab, "this study area only")
+  expect_match(lab, "this study area and scenario only")
+  expect_match(lab, "climate: not recorded")
+  lab2 <- .runLabel("ECR207", 2020:2100, "CNRM-ESM2-1", 370, 10)
+  expect_match(lab2, "CNRM-ESM2-1 SSP370")
+  expect_match(lab2, "every 10 yr")
+  dt <- data.table::data.table(x = 1)
+  .addRunMeta(dt, list(.studyAreaName = "A", climateGCM = "G", climateSSP = 370, summaryInterval = 10))
+  expect_equal(dt[, c(studyAreaName, climateGCM, climateSSP)], c("A", "G", "370"))
+  expect_equal(dt$summaryInterval, 10)
 })
 
 test_that("map figures accept a caption", {

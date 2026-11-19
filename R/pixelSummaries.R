@@ -18,16 +18,47 @@
   if (length(x) != 1 || is.na(x) || !nzchar(x)) "unnamed study area" else as.character(x)
 }
 
-#' Label stating the study area and years, for figure subtitles
+#' Value for a label, or "not recorded"
+#'
+#' @param x a parameter value.
+#' @return a single string.
+#' @keywords internal
+.labelOrUnknown <- function(x) {
+  if (length(x) != 1 || is.na(x) || !nzchar(as.character(x))) "not recorded" else as.character(x)
+}
+
+## Stored with the GCM and SSP, which this module only records and never uses
+.climateLabelNote <- paste("climateGCM and climateSSP are labels only (gmcsSummary parameters, expected to match",
+                           "canClimateData); gmcsSummary does not use them to select climate data")
+
+#' Add run metadata columns to a summary table
+#'
+#' @param dt a `data.table`, modified by reference.
+#' @param params the module parameters (`P(sim)`).
+#' @return `dt`, invisibly.
+#' @keywords internal
+.addRunMeta <- function(dt, params) {
+  dt[, `:=`(studyAreaName = .studyAreaLabel(params$.studyAreaName),
+            climateGCM = .labelOrUnknown(params$climateGCM),
+            climateSSP = .labelOrUnknown(params$climateSSP),
+            summaryInterval = params$summaryInterval)]
+  invisible(dt)
+}
+
+#' Label stating the study area, years and climate scenario, for figure subtitles
 #'
 #' @param studyAreaName the `.studyAreaName` parameter.
 #' @param years the simulation years summarised.
+#' @param gcm,ssp the `climateGCM` and `climateSSP` parameters (labels only).
+#' @param interval the `summaryInterval` parameter.
 #' @return a single string.
 #' @keywords internal
-.runLabel <- function(studyAreaName, years) {
+.runLabel <- function(studyAreaName, years, gcm = NA, ssp = NA, interval = 1) {
   yr <- if (length(years)) paste(range(years), collapse = "-") else "no years"
+  if (!is.null(interval) && !is.na(interval) && interval > 1) yr <- paste0(yr, " (every ", interval, " yr)")
   paste0("Study area: ", .studyAreaLabel(studyAreaName), " | ", yr,
-         " | results apply to this study area only")
+         " | climate: ", .labelOrUnknown(gcm), " SSP", .labelOrUnknown(ssp),
+         " | results apply to this study area and scenario only")
 }
 
 #' Biomass-weighted mean

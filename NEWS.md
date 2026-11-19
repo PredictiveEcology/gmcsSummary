@@ -1,5 +1,8 @@
 # gmcsSummary 0.0.2
 
+- new parameters `climateGCM` and `climateSSP`, for labelling only (set them in `.globals` so they match
+  canClimateData): recorded in the tables, raster metadata (with a note that they are labels only) and figure subtitles
+- new parameter `summaryInterval` (default 1): years between summaries, e.g. 10 for long runs
 - the study area (`.studyAreaName`) is recorded with every result: a `studyAreaName` column in
   `gmcsSummaryByYear`, `gmcsSummaryByYearSpecies` and `gmcsClimateRange`; raster metadata (`studyAreaName`, `years`);
   and a subtitle on every figure stating the study area, the years, and that results apply to this study area only.

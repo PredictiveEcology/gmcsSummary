@@ -25,6 +25,18 @@ defineModule(sim, list(
                     desc = paste("Name of the study area (and scenario) the results refer to. Added as a column to every",
                                  "summary table, as metadata to the rasters, and as a subtitle to every figure, so results",
                                  "are not mistaken for a different (or larger) area. Usually set in `.globals`.")),
+    defineParameter("climateGCM", "character", NA_character_, NA, NA,
+                    desc = paste("LABELLING ONLY: the GCM of the climate projection driving the run, recorded in the",
+                                 "summary tables, raster metadata and figure subtitles. It does not select or change any",
+                                 "climate data. Set it in `.globals` so it is the same value canClimateData uses (which",
+                                 "has a parameter of the same name).")),
+    defineParameter("climateSSP", "numeric", NA_real_, NA, NA,
+                    desc = paste("LABELLING ONLY: the SSP of the climate projection (e.g. 370), recorded like",
+                                 "`climateGCM`. It does not select or change any climate data. Set it in `.globals`.")),
+    defineParameter("summaryInterval", "numeric", 1, 1, NA,
+                    desc = paste("Years between summaries. Summaries (tables, per-pixel means, climate ranges) use",
+                                 "the years start, start + summaryInterval, ..., up to end; e.g. 10 in a long run",
+                                 "averages one year in ten rather than every year.")),
     defineParameter("plotYears", "numeric", NA, NA, NA,
                     desc = "Years to include in the summary plots. NA uses all available years."),
     defineParameter("ageClassBreaks", "numeric", c(50, 120), 1, NA,
@@ -138,7 +150,8 @@ doEvent.gmcsSummary <- function(sim, eventTime, eventType) {
       }
       if (!is.null(sim$gmcsClimateBounds)) {
         rq <- .climateRangeQuantiles(gmcs_dt, sim$gmcsClimateBounds)
-        rq[, `:=`(studyAreaName = .studyAreaLabel(P(sim)$.studyAreaName), year = time(sim))]
+        rq[, year := time(sim)]
+        .addRunMeta(rq, P(sim))
         sim$gmcsClimateRange <- data.table::rbindlist(list(sim$gmcsClimateRange, rq), use.names = TRUE)
       }
 
@@ -155,7 +168,7 @@ doEvent.gmcsSummary <- function(sim, eventTime, eventType) {
         mortModifier = if (is.null(gmcs_dt$mortLandR)) NA_real_ else
           100 * sum(mortLandR, na.rm = TRUE) / sum(pmax(0, mortLandR - mortPred), na.rm = TRUE)),
         by = year]
-      year_summary[, studyAreaName := .studyAreaLabel(P(sim)$.studyAreaName)]
+      .addRunMeta(year_summary, P(sim))
       
       if (is.null(sim$gmcsSummaryByYear)) {
         sim$gmcsSummaryByYear <- year_summary
@@ -174,7 +187,7 @@ doEvent.gmcsSummary <- function(sim, eventTime, eventType) {
         mortModifier = if (is.null(gmcs_dt$mortLandR)) NA_real_ else
           100 * sum(mortLandR, na.rm = TRUE) / sum(pmax(0, mortLandR - mortPred), na.rm = TRUE)),
         by = .(speciesCode, year)]
-      species_summary[, studyAreaName := .studyAreaLabel(P(sim)$.studyAreaName)]
+      .addRunMeta(species_summary, P(sim))
       
       if (is.null(sim$gmcsSummaryByYearSpecies)) {
         sim$gmcsSummaryByYearSpecies <- species_summary
@@ -192,8 +205,9 @@ doEvent.gmcsSummary <- function(sim, eventTime, eventType) {
       sim$gmcsPixelAccum <- .updatePixelAccum(sim$gmcsPixelAccum, sim$pixelGroupMap,
                                               .pixelGroupStats(gmcs_dt, P(sim)$ageClassBreaks), time(sim))
 
-      if (time(sim) < end(sim)) {
-        sim <- scheduleEvent(sim, time(sim) + 1, module = "gmcsSummary", eventType = "Summarizing", eventPriority = .last())
+      if (time(sim) + P(sim)$summaryInterval <= end(sim)) {
+        sim <- scheduleEvent(sim, time(sim) + P(sim)$summaryInterval, module = "gmcsSummary",
+                             eventType = "Summarizing", eventPriority = .last())
       }
     },
     
@@ -215,7 +229,8 @@ doEvent.gmcsSummary <- function(sim, eventTime, eventType) {
       data.table::fwrite(yearDT, file.path(outputPath(sim), "gmcsSummaryByYear.csv"))
       data.table::fwrite(spDT, file.path(outputPath(sim), "gmcsSummaryByYearSpecies.csv"))
       ## every figure states the study area and years, so results are not generalised beyond them
-      runLabel <- .runLabel(P(sim)$.studyAreaName, yearDT$year)
+      runLabel <- .runLabel(P(sim)$.studyAreaName, yearDT$year, P(sim)$climateGCM, P(sim)$climateSSP,
+                            P(sim)$summaryInterval)
       
       if (!is.na(P(sim)$plotYears)[1]) {
         yearDT <- yearDT[year %in% P(sim)$plotYears]
@@ -340,8 +355,13 @@ doEvent.gmcsSummary <- function(sim, eventTime, eventType) {
       sim$gmcsMapYearsN <- maps$yearsN
       for (nm in c("Overall", "SpeciesGrowth", "SpeciesMortality", "AgeGrowth", "AgeMortality",
                    "MortModifier", "YearsN")) {
-        terra::metags(sim[[paste0("gmcsMap", nm)]]) <- c(studyAreaName = .studyAreaLabel(P(sim)$.studyAreaName),
-                                                        years = paste(range(sim$gmcsPixelAccum$years), collapse = "-"))
+        terra::metags(sim[[paste0("gmcsMap", nm)]]) <- c(
+          studyAreaName = .studyAreaLabel(P(sim)$.studyAreaName),
+          years = paste(range(sim$gmcsPixelAccum$years), collapse = "-"),
+          summaryInterval = as.character(P(sim)$summaryInterval),
+          climateGCM = .labelOrUnknown(P(sim)$climateGCM),
+          climateSSP = .labelOrUnknown(P(sim)$climateSSP),
+          climateLabelNote = .climateLabelNote)
         terra::writeRaster(sim[[paste0("gmcsMap", nm)]], file.path(outputPath(sim), paste0("gmcsMap", nm, ".tif")),
                            overwrite = TRUE)
       }
