@@ -9,6 +9,27 @@
 ## mortality without the climate effect, as a ratio of sums over cohorts and years (100 = no change).
 
 
+#' Study area label
+#'
+#' @param x the `.studyAreaName` parameter.
+#' @return `x`, or `"unnamed study area"` if it is missing.
+#' @keywords internal
+.studyAreaLabel <- function(x) {
+  if (length(x) != 1 || is.na(x) || !nzchar(x)) "unnamed study area" else as.character(x)
+}
+
+#' Label stating the study area and years, for figure subtitles
+#'
+#' @param studyAreaName the `.studyAreaName` parameter.
+#' @param years the simulation years summarised.
+#' @return a single string.
+#' @keywords internal
+.runLabel <- function(studyAreaName, years) {
+  yr <- if (length(years)) paste(range(years), collapse = "-") else "no years"
+  paste0("Study area: ", .studyAreaLabel(studyAreaName), " | ", yr,
+         " | results apply to this study area only")
+}
+
 #' Biomass-weighted mean
 #'
 #' Falls back to the unweighted mean when the weights sum to zero.
@@ -217,9 +238,10 @@
 #' @param maps output of `.finalizePixelMaps()`.
 #' @inheritParams .updatePixelAccum
 #' @param outDir directory for the figures.
+#' @param caption text written across the top of every figure (e.g., from `.runLabel()`).
 #' @return the file paths, invisibly.
 #' @keywords internal
-.plotPixelMaps <- function(maps, acc, outDir) {
+.plotPixelMaps <- function(maps, acc, outDir, caption = NULL) {
   growthUnits <- "% of climate-normal growth"
   mortUnits <- "g/m2/yr vs climate normal"
   ac <- .ageClassDefs(acc$ageClassBreaks)
@@ -231,9 +253,10 @@
   pw <- 3.6
   ph <- min(9, max(3.5, pw * asp * 0.8 + 1))
   openPng <- function(file, nr, nc) {
-    grDevices::png(file, width = pw * nc, height = ph * nr, units = "in", res = 150)
-    graphics::par(mfrow = c(nr, nc), mar = c(2, 2, 3.2, 4.5), cex.axis = 0.8)
+    grDevices::png(file, width = pw * nc, height = ph * nr + 0.4, units = "in", res = 150)
+    graphics::par(mfrow = c(nr, nc), mar = c(2, 2, 3.2, 4.5), cex.axis = 0.8, oma = c(0, 0, 1.6, 0))
   }
+  addCaption <- function() if (!is.null(caption)) graphics::mtext(caption, side = 3, outer = TRUE, line = 0.3, cex = 0.9)
   panels <- function(file, r, labels, center, rev, ncols = 4) {
     keep <- hasData(r)
     if (!any(keep)) return(NULL)
@@ -243,6 +266,7 @@
     openPng(file, nr, nc)
     on.exit(grDevices::dev.off())
     .drawMaps(r, center, labels[keep], rev)
+    addCaption()
     file
   }
   gT <- function(what) paste0(what, "\nGrowth (", growthUnits, ")")
@@ -256,6 +280,7 @@
     .drawMaps(maps$overall[["growth"]], 100, gT("Mean, all cohorts"))
     .drawMaps(maps$overall[["mortality"]], 0, mT("Mean stand-level total"), rev = TRUE)
     .drawMaps(maps$mortModifier[["mortMod"]], 100, modT("All cohorts"), rev = TRUE)
+    addCaption()
     grDevices::dev.off()
     files <- c(files, f)
   }
@@ -285,6 +310,7 @@
         if (hasData(x$r[[i]])) .drawMaps(x$r[[i]], x$center, x$t[i], x$rev) else graphics::plot.new()
       }
     }
+    addCaption()
     grDevices::dev.off()
     files <- c(files, f)
   }
@@ -369,16 +395,17 @@
 #' @param rq `data.table` of `.climateRangeQuantiles()` output, with a `year` column.
 #' @param outDir directory for the figures.
 #' @param probsLabel label of the quantiles that define the training range, for the y-axis title.
+#' @param caption figure subtitle (e.g., from `.runLabel()`).
 #' @return the file paths, invisibly.
 #' @keywords internal
-.plotClimateRange <- function(rq, outDir, probsLabel = "1st-99th") {
+.plotClimateRange <- function(rq, outDir, probsLabel = "1st-99th", caption = NULL) {
   yLab <- paste0("Position within PSP training range (%; 0-100 = ", probsLabel, " percentile)")
   band <- ggplot2::annotate("rect", xmin = -Inf, xmax = Inf, ymin = 0, ymax = 100, alpha = 0.12, fill = "grey30")
   nYrs <- length(unique(rq$year))
   smooth <- function(...) if (nYrs >= 5) ggplot2::geom_smooth(..., method = "loess", formula = y ~ x, se = FALSE)
   base <- list(band, ggplot2::geom_hline(yintercept = c(0, 100), linetype = "dashed", colour = "grey40"),
                ggplot2::facet_wrap(~var, scales = "free_y"), ggplot2::theme_minimal(),
-               ggplot2::labs(x = "Year", y = yLab))
+               ggplot2::labs(x = "Year", y = yLab, subtitle = caption))
 
   f1 <- file.path(outDir, "climateRange_bySpecies.png")
   p1 <- ggplot2::ggplot(rq[speciesCode != "All species"], ggplot2::aes(year, q50, colour = speciesCode)) +

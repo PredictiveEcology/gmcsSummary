@@ -128,3 +128,24 @@ test_that("climate-range figures are written", {
   f <- .plotClimateRange(rq, td)
   expect_true(all(file.exists(f)))
 })
+
+test_that("study area labels are explicit and never blank", {
+  expect_equal(.studyAreaLabel("Eastern_Continental_Ranges207"), "Eastern_Continental_Ranges207")
+  expect_equal(.studyAreaLabel(NA_character_), "unnamed study area")
+  expect_equal(.studyAreaLabel(""), "unnamed study area")
+  lab <- .runLabel("ECR207", c(2022, 2020, 2060))
+  expect_match(lab, "ECR207")
+  expect_match(lab, "2020-2060")
+  expect_match(lab, "this study area only")
+})
+
+test_that("map figures accept a caption", {
+  pgm <- terra::rast(nrows = 2, ncols = 2, vals = c(1, 1, 2, NA))
+  acc <- .initPixelAccum(pgm, c("Pice_gla", "Popu_tre"), c(50, 120))
+  cc <- mkCohorts(); cc[, mortLandR := c(110, 130, 220, 55)]
+  acc <- .updatePixelAccum(acc, pgm, .pixelGroupStats(cc, c(50, 120)), 2020)
+  td <- tempfile(); dir.create(td)
+  f <- .plotPixelMaps(.finalizePixelMaps(acc, pgm), acc, td, caption = .runLabel("ECR207", 2020))
+  expect_true(all(file.exists(f)))
+  expect_true("map_ageClass.png" %in% basename(f))
+})

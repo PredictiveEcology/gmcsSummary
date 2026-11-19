@@ -1,5 +1,9 @@
 # gmcsSummary 0.0.2
 
+- the study area (`.studyAreaName`) is recorded with every result: a `studyAreaName` column in
+  `gmcsSummaryByYear`, `gmcsSummaryByYearSpecies` and `gmcsClimateRange`; raster metadata (`studyAreaName`, `years`);
+  and a subtitle on every figure stating the study area, the years, and that results apply to this study area only.
+  The year and species summaries are now also saved as CSV
 - age-class maps (growth, mortality change, mortality modifier) are combined in one figure, `map_ageClass.png`
   (one row per measure), replacing `map_ageClass_growth.png` and `map_ageClass_mortality.png`; map panels are sized
   to the study area's shape and use 4 columns; NA pixels are grey, so they are distinct from "no change" (white)
