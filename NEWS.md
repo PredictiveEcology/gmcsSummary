@@ -1,5 +1,7 @@
 # gmcsSummary 0.0.2
 
+- time-series figures show medians only; `ModelsOverTime_mean.png`, `species_mean_Growth.png` and
+  `species_mean_Mortality.png` are no longer made (means remain in the summary tables)
 - new parameters `climateGCM` and `climateSSP`, for labelling only (set them in `.globals` so they match
   canClimateData): recorded in the tables, raster metadata (with a note that they are labels only) and figure subtitles
 - new parameter `summaryInterval` (default 1): years between summaries, e.g. 10 for long runs

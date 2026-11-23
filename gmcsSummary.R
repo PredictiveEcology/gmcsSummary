@@ -73,8 +73,8 @@ defineModule(sim, list(
                   desc = paste("Species-by-year summaries of GMCS predictions.")),
     
     createsOutput(objectName = "GMCS summary figures", objectClass = "png",
-                  desc = paste("Time-series and species-faceted summary plots of mean and",
-                               "median GMCS mortality and growth predictions.")),
+                  desc = paste("Time-series and species-faceted summary plots of median",
+                               "GMCS mortality and growth predictions.")),
     createsOutput(objectName = "gmcsPixelAccum", objectClass = "list",
                   desc = "Running per-pixel sums of the annual predictions (internal)."),
     createsOutput(objectName = "gmcsMapOverall", objectClass = "SpatRaster",
@@ -237,28 +237,7 @@ doEvent.gmcsSummary <- function(sim, eventTime, eventType) {
         spDT   <- spDT[year %in% P(sim)$plotYears]
       }
       
-      plotDataMean <- data.table::melt(yearDT, id.vars = "year",
-                                       measure.vars = c("mean_mortPred", "mean_growthPred"),
-                                       variable.name = "Metric", value.name = "Value"
-      )
-      plotDataMean[, Metric := fifelse(Metric == "mean_mortPred", "Mortality change per cohort (g/m2/yr vs climate normal)",
-                                 "Growth (% of climate-normal growth)")]
-      
-      p_time_mean <- ggplot(plotDataMean, aes(x = year, y = Value, colour = Metric, group = Metric)) +
-        geom_line(linewidth = 1) +
-        geom_point(size = 2) +
-        facet_wrap(~Metric, scales = "free_y") +
-        labs(subtitle = runLabel, title = "Mean Mortality and Growth Predictions",
-             x = "Year",
-             y = NULL) +
-        theme_minimal() +
-        theme(plot.title = element_text(hjust = 0.5, size = 14, face = "bold"),
-              axis.text.x = element_text(angle = 45, hjust = 1),
-              legend.position="none")
-      
-      ggsave(file.path(outDir, "ModelsOverTime_mean.png"),
-             p_time_mean, width = 10, height = 6, dpi = 150)
-      
+      ## time series show medians only (means are in the CSV tables)
       plotDataMedian <- data.table::melt(yearDT, id.vars = "year",
                                          measure.vars = c("median_mortPred", "median_growthPred"),
                                          variable.name = "Metric", value.name = "Value"
@@ -280,37 +259,6 @@ doEvent.gmcsSummary <- function(sim, eventTime, eventType) {
       
       ggsave(file.path(outDir, "ModelsOverTime_median.png"),
              p_time_median, width = 10, height = 6, dpi = 150)
-      
-      ## mean by species
-      p_mort_mean <- ggplot(spDT, aes(x = year, y = mean_mortPred, colour = speciesCode, group = speciesCode)) +
-        geom_line() +
-        geom_point() +
-        facet_wrap(~speciesCode, scales = "free_y") +
-        labs(subtitle = runLabel, title = "Mean GMCS Mortality Predictions by Species",
-             x = "Year",
-             y = "mean per-cohort mortality change (g/m2/yr vs climate normal)") +
-        theme_minimal() +
-        theme(plot.title = element_text(hjust = 0.5, size = 14, face = "bold"),
-              axis.text.x = element_text(angle = 45, hjust = 1),
-              legend.position="none")
-      
-      ggsave(file.path(outDir, "species_mean_Mortality.png"),
-             p_mort_mean, width = 12, height = 8, dpi = 150)
-      
-      p_growth_mean <- ggplot(spDT, aes(x = year, y = mean_growthPred, colour = speciesCode, group = speciesCode)) +
-        geom_line() +
-        geom_point() +
-        facet_wrap(~speciesCode, scales = "free_y") +
-        labs(subtitle = runLabel, title = "Mean GMCS Growth Predictions by Species",
-             x = "Year",
-             y = "mean growth (% of climate-normal growth)") +
-        theme_minimal() +
-        theme(plot.title = element_text(hjust = 0.5, size = 14, face = "bold"),
-              axis.text.x = element_text(angle = 45, hjust = 1),
-              legend.position="none")
-      
-      ggsave(file.path(outDir, "species_mean_Growth.png"),
-             p_growth_mean, width = 12, height = 8, dpi = 150)
       
       ## median by species
       p_mort_median <- ggplot(spDT, aes(x = year, y = median_mortPred, colour = speciesCode, group = speciesCode)) +
