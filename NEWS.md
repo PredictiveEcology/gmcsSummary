@@ -1,5 +1,7 @@
 # gmcsSummary 0.0.2
 
+- multi-panel figures (maps, species time series, climate ranges) use at most 3 columns, with figure height
+  scaled to the number of rows
 - time-series figures show medians only; `ModelsOverTime_mean.png`, `species_mean_Growth.png` and
   `species_mean_Mortality.png` are no longer made (means remain in the summary tables)
 - new parameters `climateGCM` and `climateSSP`, for labelling only (set them in `.globals` so they match

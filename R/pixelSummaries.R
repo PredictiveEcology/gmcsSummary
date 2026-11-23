@@ -61,6 +61,22 @@
          " | results apply to this study area and scenario only")
 }
 
+## Maximum panel columns in multi-panel figures; more makes the text too small to read
+.maxPanelCols <- 3
+
+#' Size of a faceted ggplot figure
+#'
+#' @param n number of panels.
+#' @param ncol number of columns (at most `.maxPanelCols`).
+#' @param panelW,panelH panel width and height (inches).
+#' @param extraH extra height for titles and the x-axis title.
+#' @return a list with `ncol`, `width` and `height`.
+#' @keywords internal
+.facetSize <- function(n, ncol = .maxPanelCols, panelW = 4.3, panelH = 3, extraH = 1.3) {
+  ncol <- max(1L, min(ncol, n))
+  list(ncol = ncol, width = panelW * ncol + 1.5, height = panelH * ceiling(n / ncol) + extraH)
+}
+
 #' Biomass-weighted mean
 #'
 #' Falls back to the unweighted mean when the weights sum to zero.
@@ -288,7 +304,7 @@
     graphics::par(mfrow = c(nr, nc), mar = c(2, 2, 3.2, 4.5), cex.axis = 0.8, oma = c(0, 0, 1.6, 0))
   }
   addCaption <- function() if (!is.null(caption)) graphics::mtext(caption, side = 3, outer = TRUE, line = 0.3, cex = 0.9)
-  panels <- function(file, r, labels, center, rev, ncols = 4) {
+  panels <- function(file, r, labels, center, rev, ncols = .maxPanelCols) {
     keep <- hasData(r)
     if (!any(keep)) return(NULL)
     r <- r[[which(keep)]]
@@ -433,16 +449,17 @@
   yLab <- paste0("Position within PSP training range (%; 0-100 = ", probsLabel, " percentile)")
   band <- ggplot2::annotate("rect", xmin = -Inf, xmax = Inf, ymin = 0, ymax = 100, alpha = 0.12, fill = "grey30")
   nYrs <- length(unique(rq$year))
+  fs <- .facetSize(length(unique(rq$var)))
   smooth <- function(...) if (nYrs >= 5) ggplot2::geom_smooth(..., method = "loess", formula = y ~ x, se = FALSE)
   base <- list(band, ggplot2::geom_hline(yintercept = c(0, 100), linetype = "dashed", colour = "grey40"),
-               ggplot2::facet_wrap(~var, scales = "free_y"), ggplot2::theme_minimal(),
+               ggplot2::facet_wrap(~var, scales = "free_y", ncol = fs$ncol), ggplot2::theme_minimal(),
                ggplot2::labs(x = "Year", y = yLab, subtitle = caption))
 
   f1 <- file.path(outDir, "climateRange_bySpecies.png")
   p1 <- ggplot2::ggplot(rq[speciesCode != "All species"], ggplot2::aes(year, q50, colour = speciesCode)) +
     base + ggplot2::geom_point(size = 0.6, alpha = 0.4) + smooth(linewidth = 0.8) +
     ggplot2::labs(title = "Biomass-weighted median climate of modelled cohorts, by species", colour = NULL)
-  ggplot2::ggsave(f1, p1, width = 13, height = 9, dpi = 150)
+  ggplot2::ggsave(f1, p1, width = fs$width + 1.5, height = fs$height, dpi = 150) # + legend
 
   f2 <- file.path(outDir, "climateRange_allSpecies.png")
   p2 <- ggplot2::ggplot(rq[speciesCode == "All species"], ggplot2::aes(year)) + base +
@@ -451,6 +468,6 @@
     ggplot2::geom_point(ggplot2::aes(y = q50), size = 0.6) + smooth(ggplot2::aes(y = q50), colour = "black") +
     ggplot2::labs(title = paste("Climate of modelled cohorts relative to their species' training range",
                                 "(biomass-weighted; ribbons 25-75% and 5-95%)"))
-  ggplot2::ggsave(f2, p2, width = 13, height = 9, dpi = 150)
+  ggplot2::ggsave(f2, p2, width = fs$width, height = fs$height, dpi = 150)
   invisible(c(f1, f2))
 }

@@ -261,10 +261,11 @@ doEvent.gmcsSummary <- function(sim, eventTime, eventType) {
              p_time_median, width = 10, height = 6, dpi = 150)
       
       ## median by species
+      spSize <- .facetSize(length(unique(spDT$speciesCode)))
       p_mort_median <- ggplot(spDT, aes(x = year, y = median_mortPred, colour = speciesCode, group = speciesCode)) +
         geom_line() +
         geom_point() +
-        facet_wrap(~speciesCode, scales = "free_y") +
+        facet_wrap(~speciesCode, scales = "free_y", ncol = spSize$ncol) +
         labs(subtitle = runLabel, title = "Median GMCS Mortality Predictions by Species",
              x = "Year",
              y = "median per-cohort mortality change (g/m2/yr vs climate normal)") +
@@ -274,12 +275,12 @@ doEvent.gmcsSummary <- function(sim, eventTime, eventType) {
               legend.position="none")
       
       ggsave(file.path(outDir, "species_median_Mortality.png"),
-             p_mort_median, width = 12, height = 8, dpi = 150)
+             p_mort_median, width = spSize$width, height = spSize$height, dpi = 150)
       
       p_growth_median <- ggplot(spDT, aes(x = year, y = median_growthPred, colour = speciesCode, group = speciesCode)) +
         geom_line() +
         geom_point() +
-        facet_wrap(~speciesCode, scales = "free_y") +
+        facet_wrap(~speciesCode, scales = "free_y", ncol = spSize$ncol) +
         labs(subtitle = runLabel, title = "Median GMCS Growth Predictions by Species",
              x = "Year",
              y = "median growth (% of climate-normal growth)") +
@@ -289,7 +290,7 @@ doEvent.gmcsSummary <- function(sim, eventTime, eventType) {
               legend.position="none")
       
       ggsave(file.path(outDir, "species_median_Growth.png"),
-             p_growth_median, width = 12, height = 8, dpi = 150)
+             p_growth_median, width = spSize$width, height = spSize$height, dpi = 150)
 
       ## per-pixel maps: mean over years of the annual predictions
       if (is.null(sim$gmcsPixelAccum)) stop("No per-pixel summaries found; the Summarizing event must run first.")

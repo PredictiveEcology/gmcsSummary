@@ -157,3 +157,10 @@ test_that("map figures accept a caption", {
   expect_true(all(file.exists(f)))
   expect_true("map_ageClass.png" %in% basename(f))
 })
+
+test_that("faceted figures have at most 3 columns", {
+  expect_equal(.facetSize(12)$ncol, 3)
+  expect_equal(.facetSize(2)$ncol, 2)
+  expect_equal(.facetSize(12, ncol = 5)$ncol, 5)  # explicit override still possible
+  expect_gt(.facetSize(12)$height, .facetSize(3)$height)
+})
