@@ -25,6 +25,11 @@ defineModule(sim, list(
                     desc = paste("Name of the study area (and scenario) the results refer to. Added as a column to every",
                                  "summary table, as metadata to the rasters, and as a subtitle to every figure, so results",
                                  "are not mistaken for a different (or larger) area. Usually set in `.globals`.")),
+    defineParameter(".runName", "character", NA_character_, NA, NA,
+                    desc = paste("Name of the run (e.g. study area, climate scenario and replicate), as used by",
+                                 "Biomass_core and gmcsDataPrep. Recorded in the summary tables, raster metadata and",
+                                 "figure subtitles. Usually set in `.globals`; the run's outputs are expected in a",
+                                 "folder of this name.")),
     defineParameter("climateGCM", "character", NA_character_, NA, NA,
                     desc = paste("LABELLING ONLY: the GCM of the climate projection driving the run, recorded in the",
                                  "summary tables, raster metadata and figure subtitles. It does not select or change any",
@@ -230,7 +235,7 @@ doEvent.gmcsSummary <- function(sim, eventTime, eventType) {
       data.table::fwrite(spDT, file.path(outputPath(sim), "gmcsSummaryByYearSpecies.csv"))
       ## every figure states the study area and years, so results are not generalised beyond them
       runLabel <- .runLabel(P(sim)$.studyAreaName, yearDT$year, P(sim)$climateGCM, P(sim)$climateSSP,
-                            P(sim)$summaryInterval)
+                            P(sim)$summaryInterval, P(sim)$.runName)
       
       if (!is.na(P(sim)$plotYears)[1]) {
         yearDT <- yearDT[year %in% P(sim)$plotYears]
@@ -305,6 +310,7 @@ doEvent.gmcsSummary <- function(sim, eventTime, eventType) {
       for (nm in c("Overall", "SpeciesGrowth", "SpeciesMortality", "AgeGrowth", "AgeMortality",
                    "MortModifier", "YearsN")) {
         terra::metags(sim[[paste0("gmcsMap", nm)]]) <- c(
+          runName = .labelOrUnknown(P(sim)$.runName),
           studyAreaName = .studyAreaLabel(P(sim)$.studyAreaName),
           years = paste(range(sim$gmcsPixelAccum$years), collapse = "-"),
           summaryInterval = as.character(P(sim)$summaryInterval),

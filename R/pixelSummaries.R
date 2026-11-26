@@ -38,7 +38,8 @@
 #' @return `dt`, invisibly.
 #' @keywords internal
 .addRunMeta <- function(dt, params) {
-  dt[, `:=`(studyAreaName = .studyAreaLabel(params$.studyAreaName),
+  dt[, `:=`(runName = .labelOrUnknown(params$.runName),
+            studyAreaName = .studyAreaLabel(params$.studyAreaName),
             climateGCM = .labelOrUnknown(params$climateGCM),
             climateSSP = .labelOrUnknown(params$climateSSP),
             summaryInterval = params$summaryInterval)]
@@ -51,12 +52,14 @@
 #' @param years the simulation years summarised.
 #' @param gcm,ssp the `climateGCM` and `climateSSP` parameters (labels only).
 #' @param interval the `summaryInterval` parameter.
+#' @param runName the `.runName` parameter; shown first if given.
 #' @return a single string.
 #' @keywords internal
-.runLabel <- function(studyAreaName, years, gcm = NA, ssp = NA, interval = 1) {
+.runLabel <- function(studyAreaName, years, gcm = NA, ssp = NA, interval = 1, runName = NA) {
   yr <- if (length(years)) paste(range(years), collapse = "-") else "no years"
   if (!is.null(interval) && !is.na(interval) && interval > 1) yr <- paste0(yr, " (every ", interval, " yr)")
-  paste0("Study area: ", .studyAreaLabel(studyAreaName), " | ", yr,
+  run <- if (length(runName) == 1 && !is.na(runName) && nzchar(runName)) paste0("Run: ", runName, " | ") else ""
+  paste0(run, "Study area: ", .studyAreaLabel(studyAreaName), " | ", yr,
          " | climate: ", .labelOrUnknown(gcm), " SSP", .labelOrUnknown(ssp),
          " | results apply to this study area and scenario only")
 }

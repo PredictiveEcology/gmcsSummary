@@ -142,8 +142,11 @@ test_that("study area labels are explicit and never blank", {
   expect_match(lab2, "CNRM-ESM2-1 SSP370")
   expect_match(lab2, "every 10 yr")
   dt <- data.table::data.table(x = 1)
-  .addRunMeta(dt, list(.studyAreaName = "A", climateGCM = "G", climateSSP = 370, summaryInterval = 10))
-  expect_equal(dt[, c(studyAreaName, climateGCM, climateSSP)], c("A", "G", "370"))
+  .addRunMeta(dt, list(.studyAreaName = "A", climateGCM = "G", climateSSP = 370, summaryInterval = 10,
+                       .runName = "A_G_370_rep01"))
+  expect_equal(dt[, c(runName, studyAreaName, climateGCM, climateSSP)], c("A_G_370_rep01", "A", "G", "370"))
+  expect_match(.runLabel("A", 2020, "G", 370, runName = "A_G_370_rep01"), "^Run: A_G_370_rep01 \\| Study area: A")
+  expect_false(grepl("Run:", .runLabel("A", 2020)))
   expect_equal(dt$summaryInterval, 10)
 })
 
