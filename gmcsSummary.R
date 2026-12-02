@@ -7,16 +7,20 @@ defineModule(sim, list(
     person(c("Ian", "MS"), "Eddy", email = "ian.eddy@nrcan-rncan.gc.ca", role = "ctb")
   ),
   childModules = character(0),
-  version = list(gmcsSummary = "0.3.0.9001"),
+  version = list(gmcsSummary = "0.4.0"),
   timeframe = as.POSIXlt(c(NA, NA)),
   timeunit = "year",
   citation = list("citation.bib"),
   documentation = list("README.md", "gmcsSummary.Rmd"),
+  loadOrder = list(after = c("Biomass_core")),
   reqdPkgs = list(
-    "SpaDES.core (>= 3.0.4)",
+    ## dirnamesFromSet() named by replicate id, repFiles(), registerOutputs()
+    "PredictiveEcology/SpaDES.core@development (>= 3.2.1.9077)",
     "data.table",
+    "fs",
     "ggplot2",
-    "LandR.CS (>=2.0.0)",
+    "parallel",
+    "reproducible",
     "terra"
   ),
   parameters = rbind(
@@ -30,14 +34,25 @@ defineModule(sim, list(
                                  "Biomass_core and gmcsDataPrep. Recorded in the summary tables, raster metadata and",
                                  "figure subtitles. Usually set in `.globals`; the run's outputs are expected in a",
                                  "folder of this name.")),
-    defineParameter("climateGCM", "character", NA_character_, NA, NA,
-                    desc = paste("LABELLING ONLY: the GCM of the climate projection driving the run, recorded in the",
-                                 "summary tables, raster metadata and figure subtitles. It does not select or change any",
-                                 "climate data. Set it in `.globals` so it is the same value canClimateData uses (which",
-                                 "has a parameter of the same name).")),
-    defineParameter("climateSSP", "numeric", NA_real_, NA, NA,
-                    desc = paste("LABELLING ONLY: the SSP of the climate projection (e.g. 370), recorded like",
-                                 "`climateGCM`. It does not select or change any climate data. Set it in `.globals`.")),
+    defineParameter("mode", "character", "single", NA, NA,
+                    desc = paste("'single': run within a simulation, summarising each year and saving the tables, maps",
+                                 "and figures at `end(sim)`.",
+                                 "'multi': summarise the saved outputs of several replicates (`reps`, in `rep<NN>`",
+                                 "folders under `simOutputPath`) in tables, maps (mean and SD across replicates) and",
+                                 "figures.")),
+    defineParameter("climateScenario", "character", NA_character_, NA, NA,
+                    desc = paste("LABELLING ONLY: the climate scenario, GCM and SSP, e.g. 'CNRM-ESM2-1_SSP370', as in",
+                                 "fireSense_summary. Recorded in the tables, raster metadata and figure subtitles; it does",
+                                 "not select or change any climate data.")),
+    defineParameter("reps", "integer", 1L:10L, 1L, NA,
+                    desc = paste("Replicate numbers to summarize (multi mode). Files are read with `mclapply`;",
+                                 "set `options(mc.cores = )` to run in parallel.")),
+    defineParameter("simOutputPath", "character", outputPath(sim), NA, NA,
+                    desc = paste("Directory holding the replicate output directories (`rep<NN>`), and where multi-mode",
+                                 "tables, maps and figures are written. Not part of the event cache key."),
+                    cacheKey = FALSE),
+    defineParameter(".neverCache", "character", c("init", "Summarizing", "save_single"), NA, NA,
+                    desc = "Events that are never cached: they read or write files."),
     defineParameter("summaryInterval", "numeric", 1, 1, NA,
                     desc = paste("Years between summaries. Summaries (tables, per-pixel means, climate ranges) use",
                                  "the years start, start + summaryInterval, ..., up to end; e.g. 10 in a long run",
@@ -54,6 +69,9 @@ defineModule(sim, list(
   ),
   inputObjects = bindrows(
     #expectsInput("objectName", "objectClass", "input object description", sourceURL, ...),
+    expectsInput(objectName = "outputsDF", objectClass = "data.table",
+                 desc = paste("Optional; multi mode. `outputs(sim)` of all replicates, row-bound. Its `file` column",
+                              "locates the replicates' tables and maps. If missing, `simOutputPath` is searched.")),
     expectsInput(objectName = "gmcsPredictions", objectClass = "list",
                  desc = paste("Raw cohort-level GMCS predictions produced by Biomass_core.",
                               "Note that these predictions are capped by default and thus",
@@ -103,6 +121,11 @@ defineModule(sim, list(
                   desc = paste("Biomass-weighted quantiles (q05-q95) of modelled cohorts' climate, as a % of their",
                                "species' training range (0-100 = inside), by year, species (and `All species`) and",
                                "climate variable. Saved as CSV and plotted.")),
+    createsOutput(objectName = "gmcsAcrossReps", objectClass = "data.table",
+                  desc = paste("Multi mode: by year and summary variable, the mean and 5th, 50th and 95th percentiles",
+                               "across replicates. Saved as `gmcsAcrossReps.csv` in `simOutputPath`.")),
+    createsOutput(objectName = "gmcsAcrossRepsSpecies", objectClass = "data.table",
+                  desc = "Multi mode: as `gmcsAcrossReps`, by species. Saved as `gmcsAcrossRepsSpecies.csv`."),
     createsOutput(objectName = "gmcsMapYearsN", objectClass = "SpatRaster",
                   desc = "Number of years contributing to each layer of the per-pixel means, same layer names.")
   )
@@ -113,14 +136,21 @@ doEvent.gmcsSummary <- function(sim, eventTime, eventType) {
   switch(
     eventType,
     init = {
-      # mortPred is an annual rate (g/m2/yr); a longer simulation time unit would under-state mortality
-      if (!identical(tolower(sub("s$", "", timeunit(sim))), "year"))
-        warning("gmcsSummary: the simulation time unit is '", timeunit(sim), "', but GMCS growth and mortality ",
-                "predictions are annual rates (mortality in g/m2/yr); the summaries and maps assume 1-year steps.",
-                call. = FALSE)
-      sim <- scheduleEvent(sim, start(sim), module = "gmcsSummary", eventType = "Summarizing", eventPriority = .last())
-      ## later priority than the final Summarizing event, so the last year is included in the plots
-      sim <- scheduleEvent(sim, end(sim), module = "gmcsSummary", eventType = "Plotting", eventPriority = .last() + 1)
+      if (P(sim)$mode == "single") {
+        # mortPred is an annual rate (g/m2/yr); a longer simulation time unit would under-state mortality
+        if (!identical(tolower(sub("s$", "", timeunit(sim))), "year"))
+          warning("gmcsSummary: the simulation time unit is '", timeunit(sim), "', but GMCS growth and mortality ",
+                  "predictions are annual rates (mortality in g/m2/yr); the summaries and maps assume 1-year steps.",
+                  call. = FALSE)
+        sim <- scheduleEvent(sim, start(sim), module = "gmcsSummary", eventType = "Summarizing", eventPriority = .last())
+        ## later priority than the final Summarizing event, so the last year is included
+        sim <- scheduleEvent(sim, end(sim), module = "gmcsSummary", eventType = "save_single", eventPriority = .last() + 1)
+      } else if (P(sim)$mode == "multi") {
+        ## NOTE: don't load simLists -- slow and unreliable; the replicates' saved files are read instead
+        sim <- InitMulti(sim)
+      } else {
+        stop("gmcsSummary: `mode` must be 'single' or 'multi'")
+      }
     },
     
     Summarizing = {
@@ -216,8 +246,8 @@ doEvent.gmcsSummary <- function(sim, eventTime, eventType) {
       }
     },
     
-    Plotting = {
-      
+    save_single = {
+
       outDir <- figurePath(sim)
       if (!dir.exists(outDir)) dir.create(outDir, recursive = TRUE)
       
@@ -231,10 +261,12 @@ doEvent.gmcsSummary <- function(sim, eventTime, eventType) {
       
       yearDT <- data.table::as.data.table(sim$gmcsSummaryByYear)
       spDT   <- data.table::as.data.table(sim$gmcsSummaryByYearSpecies)
-      data.table::fwrite(yearDT, file.path(outputPath(sim), "gmcsSummaryByYear.csv"))
-      data.table::fwrite(spDT, file.path(outputPath(sim), "gmcsSummaryByYearSpecies.csv"))
+      f_tables <- file.path(outputPath(sim), .multiTables)
+      data.table::fwrite(yearDT, f_tables[1])
+      data.table::fwrite(spDT, f_tables[2])
+      sim <- registerOutputs(f_tables, sim)
       ## every figure states the study area and years, so results are not generalised beyond them
-      runLabel <- .runLabel(P(sim)$.studyAreaName, yearDT$year, P(sim)$climateGCM, P(sim)$climateSSP,
+      runLabel <- .runLabel(P(sim)$.studyAreaName, yearDT$year, P(sim)$climateScenario,
                             P(sim)$summaryInterval, P(sim)$.runName)
       
       if (!is.na(P(sim)$plotYears)[1]) {
@@ -296,6 +328,8 @@ doEvent.gmcsSummary <- function(sim, eventTime, eventType) {
       
       ggsave(file.path(outDir, "species_median_Growth.png"),
              p_growth_median, width = spSize$width, height = spSize$height, dpi = 150)
+      sim <- registerOutputs(file.path(outDir, c("ModelsOverTime_median.png", "species_median_Mortality.png",
+                                                 "species_median_Growth.png")), sim)
 
       ## per-pixel maps: mean over years of the annual predictions
       if (is.null(sim$gmcsPixelAccum)) stop("No per-pixel summaries found; the Summarizing event must run first.")
@@ -314,18 +348,21 @@ doEvent.gmcsSummary <- function(sim, eventTime, eventType) {
           studyAreaName = .studyAreaLabel(P(sim)$.studyAreaName),
           years = paste(range(sim$gmcsPixelAccum$years), collapse = "-"),
           summaryInterval = as.character(P(sim)$summaryInterval),
-          climateGCM = .labelOrUnknown(P(sim)$climateGCM),
-          climateSSP = .labelOrUnknown(P(sim)$climateSSP),
+          climateScenario = .labelOrUnknown(P(sim)$climateScenario),
           climateLabelNote = .climateLabelNote)
-        terra::writeRaster(sim[[paste0("gmcsMap", nm)]], file.path(outputPath(sim), paste0("gmcsMap", nm, ".tif")),
-                           overwrite = TRUE)
+        f_map <- file.path(outputPath(sim), paste0("gmcsMap", nm, ".tif"))
+        terra::writeRaster(sim[[paste0("gmcsMap", nm)]], f_map, overwrite = TRUE)
+        sim <- registerOutputs(f_map, sim)
       }
-      .plotPixelMaps(maps, sim$gmcsPixelAccum, outDir, caption = runLabel)
+      sim <- registerOutputs(.plotPixelMaps(maps, sim$gmcsPixelAccum, outDir, caption = runLabel), sim)
       if (!is.null(sim$gmcsClimateRange)) {
         rq <- data.table::as.data.table(sim$gmcsClimateRange)
         if (!is.na(P(sim)$plotYears)[1]) rq <- rq[year %in% P(sim)$plotYears]
-        data.table::fwrite(rq, file.path(outputPath(sim), "gmcsClimateRange.csv"))
-        .plotClimateRange(rq, outDir, paste0(100 * P(sim)$climateRangeProbs, collapse = "-"), caption = runLabel)
+        f_rq <- file.path(outputPath(sim), "gmcsClimateRange.csv")
+        data.table::fwrite(rq, f_rq)
+        sim <- registerOutputs(f_rq, sim)
+        sim <- registerOutputs(.plotClimateRange(rq, outDir, paste0(100 * P(sim)$climateRangeProbs, collapse = "-"),
+                                                 caption = runLabel), sim)
       }
     },
     

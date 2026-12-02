@@ -27,9 +27,9 @@
   if (length(x) != 1 || is.na(x) || !nzchar(as.character(x))) "not recorded" else as.character(x)
 }
 
-## Stored with the GCM and SSP, which this module only records and never uses
-.climateLabelNote <- paste("climateGCM and climateSSP are labels only (gmcsSummary parameters, expected to match",
-                           "canClimateData); gmcsSummary does not use them to select climate data")
+## Stored with the climate scenario, which this module only records and never uses
+.climateLabelNote <- paste("climateScenario is a label only (a gmcsSummary parameter, expected to match the climate",
+                           "canClimateData used); gmcsSummary does not use it to select climate data")
 
 #' Add run metadata columns to a summary table
 #'
@@ -40,8 +40,7 @@
 .addRunMeta <- function(dt, params) {
   dt[, `:=`(runName = .labelOrUnknown(params$.runName),
             studyAreaName = .studyAreaLabel(params$.studyAreaName),
-            climateGCM = .labelOrUnknown(params$climateGCM),
-            climateSSP = .labelOrUnknown(params$climateSSP),
+            climateScenario = .labelOrUnknown(params$climateScenario),
             summaryInterval = params$summaryInterval)]
   invisible(dt)
 }
@@ -50,17 +49,17 @@
 #'
 #' @param studyAreaName the `.studyAreaName` parameter.
 #' @param years the simulation years summarised.
-#' @param gcm,ssp the `climateGCM` and `climateSSP` parameters (labels only).
+#' @param climateScenario the `climateScenario` parameter (a label only).
 #' @param interval the `summaryInterval` parameter.
 #' @param runName the `.runName` parameter; shown first if given.
 #' @return a single string.
 #' @keywords internal
-.runLabel <- function(studyAreaName, years, gcm = NA, ssp = NA, interval = 1, runName = NA) {
+.runLabel <- function(studyAreaName, years, climateScenario = NA, interval = 1, runName = NA) {
   yr <- if (length(years)) paste(range(years), collapse = "-") else "no years"
   if (!is.null(interval) && !is.na(interval) && interval > 1) yr <- paste0(yr, " (every ", interval, " yr)")
   run <- if (length(runName) == 1 && !is.na(runName) && nzchar(runName)) paste0("Run: ", runName, " | ") else ""
   paste0(run, "Study area: ", .studyAreaLabel(studyAreaName), " | ", yr,
-         " | climate: ", .labelOrUnknown(gcm), " SSP", .labelOrUnknown(ssp),
+         " | climate: ", .labelOrUnknown(climateScenario),
          " | results apply to this study area and scenario only")
 }
 

@@ -1,3 +1,14 @@
+# gmcsSummary 0.4.0
+
+- `mode` parameter, as in fireSense_summary and NRV_summary: 'single' (default) runs within a simulation and saves the
+  tables, maps and figures at `end(sim)` (event `save_single`, formerly `Plotting`), registering every file with
+  `registerOutputs()`; 'multi' summarises the saved outputs of several replicates (`reps`, in `rep<NN>` folders under
+  `simOutputPath`, found via `outputsDF` or by searching): tables of the median and 5-95% spread across replicates
+  (`gmcsAcrossReps`, `gmcsAcrossRepsSpecies`), maps of the mean and SD across replicates, and figures
+- `climateGCM` and `climateSSP` are replaced by one label, `climateScenario` (e.g. 'CNRM-ESM2-1_SSP370'), as in
+  fireSense_summary
+- requires SpaDES.core >= 3.2.1.9077 (`dirnamesFromSet()`, `repFiles()`, `registerOutputs()`)
+
 # gmcsSummary 0.0.2
 
 - new parameter `.runName` (as in Biomass_core and gmcsDataPrep): recorded in the tables (`runName` column), raster
